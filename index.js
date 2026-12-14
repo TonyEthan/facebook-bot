@@ -9,17 +9,34 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
 const BASE = 'https://raw.githubusercontent.com/TonyEthan/facebook-bot/main';
 
-// ===== รายชื่อรูป 59 รูป =====
+// ===== รายชื่อรูป 59 รูป เหมือนเดิม =====
 const A = ['a03','a17','a19','a21','a29','a38','a49','a54','a79','a83','a85','a87','a90','a93','a99','a105','a111','a113','a117','a119'];
 const B = ['b01','b03','b07','b11','b13','b21','b23'];
 const D = ['d01','d03','d05','d07','d09','d11','d13','d21','d23','d25','d29','d31','d33','d35','d37','d53','d55','d57','d59','d67','d71','d73','d77','d85','d87','d89'];
 const SINGLES = ['dressmix','krajom1','review1','review2','review3','review4'];
 
-// ===== ข้อความ 3 ชุด =====
-// ถ้า MSG เก่าของพี่ต่างจากนี้ ให้ก๊อป MSG เก่ามาใส่ทับ 3 บรรทัดนี้ได้เลยครับ ส่วนอื่นไม่ต้องแก้ครับ
-const MSG1 = `สวัสดีจ้าคุณพี่ 😘 ร้านอารมณ์ดี Shop ยินดีต้อนรับจ้า\nส่งรูปให้คุณพี่ดูครบแล้วนะจ๊ะ เลื่อนดูได้เลยจ้า`;
-const MSG2 = `💰 ราคาจ้าคุณพี่\nกระโจมอก 60.-\nชุดนอนแขนระบาย 69.-\nชุดเดรสคอกลม 69.-\n\n4 ชุดขึ้นไปส่งฟรีจ้า 🎉`;
-const MSG3 = `คุณพี่ชอบชุดไหน แคปหน้าจอส่งมาได้เลยนะจ๊ะ\nแล้วส่งชื่อ ที่อยู่ เบอร์โทรมาได้เลยจ้า เดี๋ยวรีบเช็คให้จ้า 😘`;
+// ===== ข้อความ 3 ก้อน ตามที่พี่ส่งมา เป๊ะๆ =====
+const MSG1 = `ชุดนอนแขนระบาย ✅
+ผ้านิ่มใส่สบาย สีไม่ตก 
+▶ มีกระเป๋า 2 ข้างใส่ของได้จริง
+▶ อกฟรีไซส์ 34 ยืดได้ถึง 52 นิ้ว
+▶ ความยาว 42 นิ้ว 
+
+2 ชุด 69×2=138 +ค่าส่ง 50.-
+4 ชุด 69×4=276.- ส่งฟรี💥
+10 ชุด 69×10=690.-ส่งฟรี💥💥
+ปลายทางไม่บวกเพิ่ม✅
+
+ด่วน❗❗สินค้ามีจำนวนจำกัด`;
+
+const MSG2 = `คละรวมกันได้นะจ้ะ❤❤
+▶ ชุดกระโจมอก 60.-
+▶ ชุดนอนแขนระบาย 69.-
+▶ ชุดเดรสคอกลม 69.-
+
+4 ชุดขึ้นไปส่งฟรี ✅💥`;
+
+const MSG3 = `คุณพี่รับกี่ชุดดีจ้ะ😘`;
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -77,7 +94,7 @@ async function sendImageByUrl(senderId, url) {
   return data;
 }
 
-// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรงให้ Facebook (แก้ 2018007) =====
+// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรงให้ 【entity-Facebook¦canonical_name=Facebook】 (แก้ 2018007) =====
 async function sendImageByUpload(senderId, url) {
   console.log('Trying upload method for:', url);
   const imgRes = await fetch(url);
@@ -103,7 +120,6 @@ async function sendImageByUpload(senderId, url) {
 // ===== ส่งรูป 1 รูป: ลองลิงก์ก่อน พังแล้วสลับเป็นอัพโหลด =====
 async function sendImage(senderId, code) {
   const url = `${BASE}/${code}.jpg`;
-  // รอบ 1: ลองแบบลิงก์
   try {
     await sendImageByUrl(senderId, url);
     return;
@@ -111,7 +127,6 @@ async function sendImage(senderId, code) {
     console.log(`SendImage URL failed for ${url}:`, e.message);
   }
   await sleep(1000);
-  // รอบ 2-3: ลองแบบอัพโหลดตรง
   for (let attempt = 2; attempt <= 3; attempt++) {
     try {
       await sendImageByUpload(senderId, url);
