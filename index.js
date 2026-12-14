@@ -95,11 +95,13 @@ async function sendImage(senderId, imageUrl, attempt = 1) {
       body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { url: imageUrl, is_reusable: true } } } })
     });
     const data = await res.json();
-    // ถ้าส่งไม่ติด ให้ลองส่งซ้ำเอง 3 รอบ
     if (data.error) {
       console.log(`SendImage failed attempt ${attempt} for ${imageUrl}:`, JSON.stringify(data));
-      if (attempt < 3) {
-        await delay(2000);
+      if (attempt < 5) {
+        // รอนานขึ้นเรื่อยๆ ให้ Facebook หายติดลิมิตก่อน: 5วิ / 15วิ / 30วิ / 30วิ
+        const wait = attempt === 1 ? 5000 : attempt === 2 ? 15000 : 30000;
+        console.log(`Retry ${imageUrl} in ${wait/1000}s...`);
+        await delay(wait);
         return sendImage(senderId, imageUrl, attempt + 1);
       }
     } else {
@@ -108,8 +110,9 @@ async function sendImage(senderId, imageUrl, attempt = 1) {
     return data;
   } catch (e) {
     console.log("SendImage error:", e.message);
-    if (attempt < 3) {
-      await delay(2000);
+    if (attempt < 5) {
+      const wait = attempt === 1 ? 5000 : attempt === 2 ? 15000 : 30000;
+      await delay(wait);
       return sendImage(senderId, imageUrl, attempt + 1);
     }
     return null;
@@ -117,14 +120,18 @@ async function sendImage(senderId, imageUrl, attempt = 1) {
 }
 
 async function sendImagesBatch4(senderId, images) {
-  // แก้ใหม่: ส่งทีละรูป ไม่ส่งพร้อมกัน 4 รูปแล้ว จะได้ไม่โดน Facebook ตัด
-  for (const url of images) {
-    await sendImage(senderId, url);
-    await delay(800);
+  // ส่งทีละรูป ช้าลง + พักทุก 15 รูป ให้ Facebook หายใจทัน
+  for (let i = 0; i < images.length; i++) {
+    await sendImage(senderId, images[i]);
+    await delay(1500);
+    if ((i + 1) % 15 === 0) {
+      console.log(`Sent ${i + 1} images, rest 10s...`);
+      await delay(10000);
+    }
   }
 }
 async function sendImagesSingle(senderId, images) {
-  for (const url of images) { await sendImage(senderId, url); await delay(800); }
+  for (const url of images) { await sendImage(senderId, url); await delay(1500); }
 }
 async function sendAllImages(senderId) {
   await sendImagesBatch4(senderId, GROUP_BATCH4);
