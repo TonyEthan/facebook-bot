@@ -53,7 +53,7 @@ async function tryClaim(senderId) {
   }
   if (UPSTASH_URL && UPSTASH_TOKEN) {
     try {
-      const res = await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1?EX=259200&NX=true`, {
+      const res = await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1/EX/259200/NX`, {
         headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
       });
       const data = await res.json();
@@ -61,6 +61,26 @@ async function tryClaim(senderId) {
       if (data.result === 'OK') {
         sending.add(senderId);
         return true;
+      }
+      if (data.error) {
+        console.log('Redis SET error, checking with GET:', JSON.stringify(data));
+        const getRes = await fetch(`${UPSTASH_URL}/get/sent:${senderId}`, {
+          headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+        });
+        const getData = await getRes.json();
+        console.log(`Redis get for ${senderId}:`, JSON.stringify(getData));
+        if (getData.result === null || getData.result === undefined) {
+          await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1/EX/259200`, {
+            headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+          });
+          sending.add(senderId);
+          return true;
+        }
+        console.log('Skip - already sent in 72h, extend timer:', senderId);
+        await fetch(`${UPSTASH_URL}/expire/sent:${senderId}/259200`, {
+          headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+        });
+        return false;
       }
       console.log('Skip - already sent in 72h, extend timer:', senderId);
       await fetch(`${UPSTASH_URL}/expire/sent:${senderId}/259200`, {
@@ -174,7 +194,7 @@ app.get('/', (req, res) => res.send('Bot ทำงานอยู่ครับ
 app.get('/upstash-test', async (req, res) => {
   if (!UPSTASH_URL || !UPSTASH_TOKEN) return res.json({ ok: false, error: 'No Upstash env in Render' });
   try {
-    const setRes = await fetch(`${UPSTASH_URL}/set/test-bot/1?EX=60`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const setRes = await fetch(`${UPSTASH_URL}/set/test-bot/1/EX/60`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
     const setData = await setRes.json();
     const getRes = await fetch(`${UPSTASH_URL}/get/test-bot`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
     const getData = await getRes.json();
