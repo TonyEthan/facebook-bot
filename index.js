@@ -9,13 +9,13 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
 const BASE = 'https://raw.githubusercontent.com/TonyEthan/facebook-bot/main';
 
-// ===== รายชื่อรูป 59 รูป เหมือนเดิม =====
-const A = ['a03','a17','a19','a21','a29','a38','a49','a54','a79','a83','a85','a87','a90','a93','a99','a105','a111','a113','a117','a119'];
+// ===== รายชื่อรูป 57 รูป - ลบ a99, d59 แล้ว =====
+const A = ['a03','a17','a19','a21','a29','a38','a49','a54','a79','a83','a85','a87','a90','a93','a105','a111','a113','a117','a119'];
 const B = ['b01','b03','b07','b11','b13','b21','b23'];
-const D = ['d01','d03','d05','d07','d09','d11','d13','d21','d23','d25','d29','d31','d33','d35','d37','d53','d55','d57','d59','d67','d71','d73','d77','d85','d87','d89'];
+const D = ['d01','d03','d05','d07','d09','d11','d13','d21','d23','d25','d29','d31','d33','d35','d37','d53','d55','d57','d67','d71','d73','d77','d85','d87','d89'];
 const SINGLES = ['dressmix','krajom1','review1','review2','review3','review4'];
 
-// ===== ข้อความ 3 ก้อน ตามที่พี่ส่งมา เป๊ะๆ =====
+// ===== ข้อความ 3 ก้อน เหมือนเดิมเป๊ะๆ =====
 const MSG1 = `ชุดนอนแขนระบาย ✅
 ผ้านิ่มใส่สบาย สีไม่ตก 
 ▶ มีกระเป๋า 2 ข้างใส่ของได้จริง
@@ -40,30 +40,51 @@ const MSG3 = `คุณพี่รับกี่ชุดดีจ้ะ😘`;
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// ===== จำลูกค้า 72 ชม. =====
-async function alreadySent(senderId) {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return false;
-  try {
-    const res = await fetch(`${UPSTASH_URL}/get/sent:${senderId}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
-    });
-    const data = await res.json();
-    return data.result !== null;
-  } catch (e) {
-    console.log('Redis get error', e.message);
-    return false;
-  }
+// ===== กันส่งซ้ำ 72 ชม. จากข้อความล่าสุด =====
+const sending = new Set();
+const memoryFallback = new Map();
+
+console.log('Upstash configured:', !!(UPSTASH_URL && UPSTASH_TOKEN));
+if (!UPSTASH_URL || !UPSTASH_TOKEN) {
+  console.log('WARNING: No Upstash! Memory will be lost when Render restarts. Must set UPSTASH_REDIS_REST_URL + TOKEN in Render Environment');
 }
 
-async function markSent(senderId) {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
-  try {
-    await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1?EX=259200`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
-    });
-  } catch (e) {
-    console.log('Redis set error', e.message);
+async function tryClaim(senderId) {
+  if (sending.has(senderId)) {
+    console.log('Skip - already sending to:', senderId);
+    return false;
   }
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    try {
+      // SET NX = ถ้ามีคีย์อยู่แล้วจะไม่ทับ เป็นการจองแบบกันชนกัน
+      const res = await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1?EX=259200&NX=true`, {
+        headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+      });
+      const data = await res.json();
+      console.log(`Redis claim for ${senderId}:`, JSON.stringify(data));
+      if (data.result === 'OK') {
+        sending.add(senderId);
+        return true;
+      }
+      // มีคีย์อยู่แล้ว = ทักมาใน 72 ชม. -> ไม่ส่งซ้ำ แต่ต่ออายุ 72 ชม. จากข้อความนี้
+      console.log('Skip - already sent in 72h, extend timer:', senderId);
+      await fetch(`${UPSTASH_URL}/expire/sent:${senderId}/259200`, {
+        headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+      });
+      return false;
+    } catch (e) {
+      console.log('Redis claim error - will use memory fallback:', e.message);
+    }
+  }
+  const last = memoryFallback.get(senderId);
+  if (last && Date.now() - last < 259200000) {
+    console.log('Skip - already sent in 72h (memory):', senderId);
+    memoryFallback.set(senderId, Date.now()); // ต่ออายุ
+    return false;
+  }
+  memoryFallback.set(senderId, Date.now());
+  sending.add(senderId);
+  return true;
 }
 
 // ===== ส่งข้อความ =====
@@ -78,7 +99,7 @@ async function sendText(senderId, text) {
   return data;
 }
 
-// ===== วิธีที่ 1: ส่งแบบลิงก์ (แบบเดิม) =====
+// ===== วิธีที่ 1: ส่งแบบลิงก์ =====
 async function sendImageByUrl(senderId, url) {
   const res = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
     method: 'POST',
@@ -101,12 +122,10 @@ async function sendImageByUpload(senderId, url) {
   if (!imgRes.ok) throw new Error(`Download from GitHub failed: ${imgRes.status} ${url}`);
   const buf = Buffer.from(await imgRes.arrayBuffer());
   console.log(`Downloaded ${url} size: ${buf.length} bytes`);
-
   const form = new FormData();
   form.append('recipient', JSON.stringify({ id: senderId }));
   form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
   form.append('filedata', new Blob([buf], { type: 'image/jpeg' }), 'image.jpg');
-
   const fbRes = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
     method: 'POST',
     body: form
@@ -117,7 +136,7 @@ async function sendImageByUpload(senderId, url) {
   return data;
 }
 
-// ===== ส่งรูป 1 รูป: ลองลิงก์ก่อน พังแล้วสลับเป็นอัพโหลด =====
+// ===== ส่งรูป 1 รูป =====
 async function sendImage(senderId, code) {
   const url = `${BASE}/${code}.jpg`;
   try {
@@ -136,7 +155,7 @@ async function sendImage(senderId, code) {
       await sleep(1500);
     }
   }
-  console.log(`SendImage GIVE UP for ${url} - check file in GitHub`);
+  console.log(`SendImage GIVE UP for ${url}`);
 }
 
 // ===== ส่งทั้งหมด =====
@@ -175,13 +194,11 @@ app.post('/webhook', async (req, res) => {
         const senderId = event.sender?.id;
         if (!senderId) continue;
         if (event.message || event.postback) {
-          if (await alreadySent(senderId)) {
-            console.log('Skip - already sent in 72h:', senderId);
-            continue;
-          }
-          await markSent(senderId);
-          console.log('Start sending to:', senderId);
-          sendAll(senderId).catch(e => console.log('sendAll error', e.message));
+          const claimed = await tryClaim(senderId);
+          if (!claimed) continue;
+          sendAll(senderId)
+            .catch(e => console.log('sendAll error', e.message))
+            .finally(() => sending.delete(senderId));
         }
       }
     }
