@@ -44,7 +44,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const sending = new Set();
 const memoryFallback = new Map();
 
-console.log('Upstash configured:', !!(UPSTASH_URL && UPSTASH_TOKEN));
+console.log('Memory configured:', !!(UPSTASH_URL && UPSTASH_TOKEN));
 
 async function tryClaim(senderId) {
   if (sending.has(senderId)) {
@@ -110,16 +110,17 @@ async function sendImageByUrl(senderId, url) {
   return data;
 }
 
-// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรง (แก้ 2018007) =====
+// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรง =====
 async function sendImageByUpload(senderId, url) {
   console.log('Trying upload method for:', url);
   const imgRes = await fetch(url);
-  if (!imgRes.ok) throw new Error(`Download from GitHub failed: ${imgRes.status} ${url}`);
-  const buf = 【entity-Buffer¦canonical_name=Buffer】.from(await imgRes.arrayBuffer());
+  if (!imgRes.ok) throw new Error(`Download failed: ${imgRes.status} ${url}`);
+  const imgData = await imgRes.arrayBuffer();
+  console.log(`Downloaded ${url} size: ${imgData.byteLength} bytes`);
   const form = new FormData();
   form.append('recipient', JSON.stringify({ id: senderId }));
   form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
-  form.append('filedata', new Blob([buf], { type: 'image/jpeg' }), 'image.jpg');
+  form.append('filedata', new Blob([imgData], { type: 'image/jpeg' }), 'image.jpg');
   const fbRes = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
     method: 'POST',
     body: form
@@ -167,7 +168,7 @@ async function sendAll(senderId) {
   await sendText(senderId, MSG3);
 }
 
-// ===== หน้าเช็ค Upstash =====
+// ===== หน้าเช็คความจำ =====
 app.get('/', (req, res) => res.send('Bot ทำงานอยู่ครับ'));
 
 app.get('/upstash-test', async (req, res) => {
