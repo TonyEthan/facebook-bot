@@ -45,9 +45,6 @@ const sending = new Set();
 const memoryFallback = new Map();
 
 console.log('Upstash configured:', !!(UPSTASH_URL && UPSTASH_TOKEN));
-if (!UPSTASH_URL || !UPSTASH_TOKEN) {
-  console.log('WARNING: No Upstash! Memory will be lost when Render restarts. Must set UPSTASH_REDIS_REST_URL + TOKEN in Render Environment');
-}
 
 async function tryClaim(senderId) {
   if (sending.has(senderId)) {
@@ -56,7 +53,6 @@ async function tryClaim(senderId) {
   }
   if (UPSTASH_URL && UPSTASH_TOKEN) {
     try {
-      // SET NX = ถ้ามีคีย์อยู่แล้วจะไม่ทับ เป็นการจองแบบกันชนกัน
       const res = await fetch(`${UPSTASH_URL}/set/sent:${senderId}/1?EX=259200&NX=true`, {
         headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
       });
@@ -66,20 +62,19 @@ async function tryClaim(senderId) {
         sending.add(senderId);
         return true;
       }
-      // มีคีย์อยู่แล้ว = ทักมาใน 72 ชม. -> ไม่ส่งซ้ำ แต่ต่ออายุ 72 ชม. จากข้อความนี้
       console.log('Skip - already sent in 72h, extend timer:', senderId);
       await fetch(`${UPSTASH_URL}/expire/sent:${senderId}/259200`, {
         headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
       });
       return false;
     } catch (e) {
-      console.log('Redis claim error - will use memory fallback:', e.message);
+      console.log('Redis claim error:', e.message);
     }
   }
   const last = memoryFallback.get(senderId);
   if (last && Date.now() - last < 259200000) {
     console.log('Skip - already sent in 72h (memory):', senderId);
-    memoryFallback.set(senderId, Date.now()); // ต่ออายุ
+    memoryFallback.set(senderId, Date.now());
     return false;
   }
   memoryFallback.set(senderId, Date.now());
@@ -115,13 +110,12 @@ async function sendImageByUrl(senderId, url) {
   return data;
 }
 
-// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรงให้ 【entity-Facebook¦canonical_name=Facebook】 (แก้ 2018007) =====
+// ===== วิธีที่ 2: โหลดรูปแล้วอัพโหลดตรง (แก้ 2018007) =====
 async function sendImageByUpload(senderId, url) {
   console.log('Trying upload method for:', url);
   const imgRes = await fetch(url);
   if (!imgRes.ok) throw new Error(`Download from GitHub failed: ${imgRes.status} ${url}`);
-  const buf = Buffer.from(await imgRes.arrayBuffer());
-  console.log(`Downloaded ${url} size: ${buf.length} bytes`);
+  const buf = 【entity-Buffer¦canonical_name=Buffer】.from(await imgRes.arrayBuffer());
   const form = new FormData();
   form.append('recipient', JSON.stringify({ id: senderId }));
   form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
@@ -173,8 +167,21 @@ async function sendAll(senderId) {
   await sendText(senderId, MSG3);
 }
 
-// ===== Webhook =====
+// ===== หน้าเช็ค Upstash =====
 app.get('/', (req, res) => res.send('Bot ทำงานอยู่ครับ'));
+
+app.get('/upstash-test', async (req, res) => {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return res.json({ ok: false, error: 'No Upstash env in Render' });
+  try {
+    const setRes = await fetch(`${UPSTASH_URL}/set/test-bot/1?EX=60`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const setData = await setRes.json();
+    const getRes = await fetch(`${UPSTASH_URL}/get/test-bot`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const getData = await getRes.json();
+    res.json({ ok: getData.result === '1', set: setData, get: getData, upstash_url_set: !!UPSTASH_URL });
+  } catch (e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
 
 app.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
